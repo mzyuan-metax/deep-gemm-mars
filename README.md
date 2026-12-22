@@ -39,7 +39,7 @@ API 契约（签名、scale factor 约定、epilogue 语义），执行层替换
 - 后端调度：`auto` / `hctlassEx` / `torch_bf16` / `torch_fp32` / `deepjit`（`hctlassEx`
   安装时承担 INT8 原生调度，FP8 面回落 BF16 路径；`deepjit` 把 BF16 GEMM 路由到
   `deep_jit` HPCC 扩展的 JIT 编译 kernel——来自 deepjit-mars 项目，实测 4096³ 约
-  99.5 TFLOPS，明显优于通用 hcTriton 84.9 TFLOPS；未安装扩展或形状不满足 128x128x32
+  115.2 TFLOPS，明显优于通用 hcTriton 84.9 TFLOPS；未安装扩展或形状不满足 128x128x32
   对齐时自动回落 torch_bf16）
 - Triton 启动签名兼容 shim：`deep_gemm.kernels.mqa.int8.triton_paged`
   （INT8 paged MQA logits，供以 Triton 启动语法调用该 kernel 的框架代码无缝使用）
@@ -131,9 +131,9 @@ deep_gemm.fp8_gemm_nt((a_q, a_sf), (b_q, b_sf), d,
 
 | 形状 (M×N×K) | hcBLAS (`torch.matmul`) | hcTriton | DeepGEMM(DeepJIT 版) |
 |---|---|---|---|
-| 4096³ | 194.5 TFLOPS | 84.9 | **99.5** |
-| 8192³ | 225.1 | 88.6 | **103.0** |
-| 4096×4096×14336 | 198.1 | 88.7 | 81.2 |
+| 4096³ | 194.5 TFLOPS | 84.9 | **115.2** |
+| 8192³ | 225.1 | 88.6 | **121.0** |
+| 4096×4096×14336 | 198.1 | 88.7 | **116.5** |
 
 完整三方对比（含 hctlassEx BF16、±% 与 MMA 峰值基线）见 deepjit-mars 仓库
 `docs/BENCHMARK.md`。

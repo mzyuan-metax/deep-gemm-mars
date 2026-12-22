@@ -105,7 +105,7 @@ python -m venv ~/venv-deepgemm
   无 alpha/c/epilogue。任一不满足自动回落 `torch_bf16`（不报错，保证 API 兼容）。
 - 执行路径：`deep_jit.bf16_gemm_nt` → DeepJIT `Runtime<HPCC>` → htcc 编译/缓存 →
   `hcModuleLaunchKernel`。kernel 源来自 deepjit-mars 仓库 `examples/deepgemm-cpp/`。
-- 性能（4096³）：DeepJIT 版 99.5 TFLOPS vs hcBLAS 194.5 vs hcTriton 84.9（详见
+- 性能（4096³）：DeepJIT 版 115.2 TFLOPS vs hcBLAS 194.5 vs hcTriton 84.9（详见
   deepjit-mars `docs/BENCHMARK.md`）。
 - 已知：`deep_jit` 扩展不在本仓构建/发布（属于 deepjit-mars 仓库），本仓只做
   可选后端路由；扩展缺失时 `auto` 仍选 `hctlassEx`/`torch_bf16`。
