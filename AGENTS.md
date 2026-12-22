@@ -10,13 +10,13 @@
   接口、`fp8_m_grouped_gemm_nt_masked` 别名、mqa logits 家族、`tf32_hc_prenorm_gemm`、
   `transform_sf_into_required_layout`、mega_moe 家族名称）+ 厂商扩展面（backend 调度
   kwarg、`workers_per_sm`、INT8/BF16 mqa logits 变体、INT8 paged sparse schedule）。
-- **Mars 版本标识**：`DeepGEMM0.5.0-hpcc3.10.2.6`。wheel 本地版本段经 setuptools
+- **Mars 版本标识**：`DeepGEMM0.5.0-hpcc3.10.2.6`（0.5.1 起 `DeepGEMM0.5.1-hpcc3.10.2.6`）。wheel 本地版本段经 setuptools
   规范化后实测形态：`deep_gemm-0.5.0+deepgemm0.5.0.hpcc3.10.2.6-py3-none-any.whl`
   （大写归一为小写、连字符归一为点；`pip install` 实测可解析，`pip show` 回读一致）。
-- **目标栈**：htcore 架构（X201=htcore1000 / X203=htcore1500 世代 Mars GPU）。
+- **目标栈**：Mars GPU（当前代 Mars 架构）。
   执行层 = PyTorch（hcBLAS backing）tensor core 路径；无 JIT 编译、无 native 扩展
   （纯 Python wheel，py3-none-any）。
-- **分支布局**：`main`（基线）+ `v0.5.0`（版本分支，与 tag 同名）。
+- **分支布局**：`main`（基线）+ `v0.5.0`（版本分支，与 tag 同名）+ `v0.5.1`（DeepJIT 后端集成）。
 
 ## 2. 迁移规则与工具
 
@@ -49,8 +49,8 @@
   scale 布局），INT8 面保留为 Triton kernel（hcTriton 后端选项实付）。本移植的
   执行语义与此对齐：FP8 = 精确反量化（E4M3/E5M2 ⊂ FP32/BF16）+ BF16/FP32 matmul
   + FP32 累加。
-- **路线决策记录**（A-lite 决策树）：上游 JIT CUDA FP8 模板路线 = 死路（X201
-  htcore1000 无 FP8 tensor core；cu-bridge 无 PTX 指令级翻译，mma.sync e4m3/e5m2
+- **路线决策记录**（A-lite 决策树）：上游 JIT CUDA FP8 模板路线 = 死路（当前代 Mars GPU
+  无 FP8 tensor core；cu-bridge 无 PTX 指令级翻译，mma.sync e4m3/e5m2
   全拒；SDK cute SM90/SM100 架构性不兼容）→ 选**纯 Python 契约层 + torch 执行后端**
   （与厂商集成代码暴露的 backend 形态一致）；hcTriton 原生 kernel 路线未采用
   （厂商 INT8 Triton kernel 源不可得，torch 执行语义等价且稳健；hcTriton 已知缺口
@@ -96,7 +96,21 @@ python -m venv ~/venv-deepgemm
 - 导入验证（隔离 venv 无 torch 时）：以含 torch 的环境 + `PYTHONPATH=<venv>/lib/python3.12/site-packages`
   运行 `python -c "import deep_gemm"`。
 
-## 5. 已知问题与规避（实机踩坑）
+## 5. DeepJIT 后端（`backend='deepjit'`）
+
+- 后端枚举新增 `deepjit`（`deep_gemm/runtime.py`）；`bf16_gemm_nt/nn/tn/tt` 新增
+  `backend=` kwarg（其它 GEMM 入口同样接受 backend）。
+- 可达条件：`deep_jit` Python 扩展可导入（`deep_jit.bf16_gemm_nt` 存在）、
+  BF16 输入输出、M/N 为 128 倍数、K 为 32 倍数、连续 2-D CUDA 张量、
+  无 alpha/c/epilogue。任一不满足自动回落 `torch_bf16`（不报错，保证 API 兼容）。
+- 执行路径：`deep_jit.bf16_gemm_nt` → DeepJIT `Runtime<HPCC>` → htcc 编译/缓存 →
+  `hcModuleLaunchKernel`。kernel 源来自 deepjit-mars 仓库 `examples/deepgemm-cpp/`。
+- 性能（4096³）：DeepJIT 版 99.5 TFLOPS vs hcBLAS 194.5 vs hcTriton 84.9（详见
+  deepjit-mars `docs/BENCHMARK.md`）。
+- 已知：`deep_jit` 扩展不在本仓构建/发布（属于 deepjit-mars 仓库），本仓只做
+  可选后端路由；扩展缺失时 `auto` 仍选 `hctlassEx`/`torch_bf16`。
+
+## 6. 已知问题与规避（实机踩坑）
 
 1. **mars torch `.view(torch.float32)` 保留 size-1 尾维**：`(N, M, 4) int8 →
    .view(torch.float32)` 得 `(N, M, 1)` 而非 `(N, M)`——后续 `[:, None]` 广播产生
@@ -119,9 +133,9 @@ python -m venv ~/venv-deepgemm
 7. **einsum 表达式维度序**：`bhr,hdr->bhd` 是 per-head 批量 matmul（非单一 bmm），
    实现用 `torch.einsum` 直译表达式而非手工 bmm 重排。
 
-## 6. 验证状态（真卡实测）
+## 7. 验证状态（真卡实测）
 
-环境：Mars X201（htcore1000）×2，GPU0 功能验证；torch 2.13.1+torch2.13.1-hpcc3.10.2.6；
+环境：Mars GPU×2，GPU0 功能验证；torch 2.13.1+torch2.13.1-hpcc3.10.2.6；
 隔离 venv `~/venv-deepgemm`（wheel 安装 + pip 回读验证）；对拍参考 = FP32 反量化
 参考（语义轨）+ 原始 BF16 matmul（量化轨）+ 上游移植参考实现（注意力）。
 
@@ -140,7 +154,7 @@ python -m venv ~/venv-deepgemm
   （33,981 B；sha256 见交付报告；隔离 venv `pip install --no-index --no-deps` 实测
   解析成功、`pip show` 回读一致、导入可用）。
 
-## 7. 已知限制 / 边界（调用方须知）
+## 8. 已知限制 / 边界（调用方须知）
 
 1. **FP8 = 仿真执行**：当前代 Mars GPU 无 FP8 tensor core，且离线构建工具链无法
    翻译 FP8 tensor-core PTX——FP8 GEMM/logits 经精确反量化（E4M3/E5M2 → FP32/BF16
@@ -172,7 +186,7 @@ python -m venv ~/venv-deepgemm
 10. **性能定位**：FP8 面无 FP8 加速（反量化开销 + BF16 tensor core 上限）；本移植
     定位为契约/功能等价层，性能调优属后续工作（hcTriton 原生 kernel 路线候选）。
 
-## 8. 相关技能
+## 9. 相关技能
 
 - `mars-hpcc-offline-build`——离线真卡机构建/验证方法论（§7.2 取证四件套 + 决策树）
 - `mars-hpcc-github`——仓库命名/README/AGENTS/Release 规范（本仓发布遵循）

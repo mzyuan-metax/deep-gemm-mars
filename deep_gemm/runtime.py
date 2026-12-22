@@ -15,6 +15,9 @@ direct execution layer on top of PyTorch (hcBLAS-backed) and the optional
 * ``hctlassEx``   dispatch INT8 GEMM workloads to the vendor-native
   ``hctlassEx`` package when it is importable; FP8 workloads still fall back
   to the BF16 path because the native package has no FP8 entry points.
+* ``deepjit``     route BF16 GEMM workloads through the ``deep_jit`` HPCC
+  extension (JIT-compiled Mars BF16 GEMM kernels from the deepjit-mars
+  package), falling back to ``torch_bf16`` when the extension is absent.
 
 The "compile" surface (``set_compile_mode`` / ``get_compile_mode`` /
 ``compiled_dims`` arguments) is preserved for API compatibility; there is
@@ -34,7 +37,9 @@ logger = logging.getLogger(__name__)
 BACKEND_TORCH_BF16 = 'torch_bf16'
 BACKEND_TORCH_FP32 = 'torch_fp32'
 BACKEND_HCTLASSEX = 'hctlassEx'
-_VALID_BACKENDS = (BACKEND_TORCH_BF16, BACKEND_TORCH_FP32, BACKEND_HCTLASSEX)
+BACKEND_DEEPJIT = 'deepjit'
+_VALID_BACKENDS = (BACKEND_TORCH_BF16, BACKEND_TORCH_FP32, BACKEND_HCTLASSEX,
+                   BACKEND_DEEPJIT)
 
 _state = {
     'num_sms': None,
@@ -141,6 +146,14 @@ def _hctlassEx_available() -> bool:
         return False
 
 
+def _deepjit_available() -> bool:
+    try:
+        import deep_jit  # noqa: F401
+        return hasattr(deep_jit, 'bf16_gemm_nt')
+    except ImportError:
+        return False
+
+
 def resolve_backend(backend: Optional[str] = None) -> str:
     """Resolve the requested execution backend.
 
@@ -159,6 +172,10 @@ def resolve_backend(backend: Optional[str] = None) -> str:
     if backend == BACKEND_HCTLASSEX and not _hctlassEx_available():
         raise RuntimeError(
             "Backend 'hctlassEx' was requested but the 'hctlassEx' package "
+            'is not installed')
+    if backend == BACKEND_DEEPJIT and not _deepjit_available():
+        raise RuntimeError(
+            "Backend 'deepjit' was requested but the 'deep_jit' extension "
             'is not installed')
     return backend
 

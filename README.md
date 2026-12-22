@@ -36,8 +36,11 @@ API 契约（签名、scale factor 约定、epilogue 语义），执行层替换
   FP4 E2M1 量化、UE8M0 取整与打包、cast-back 反量化、no-TMA 布局助手（恒等语义）
 - 运行时配置 API：`set/get_num_sms`、`tc_util`、`pdl`、deterministic、compile-mode
   状态、contiguous 布局对齐（`get/set_mk_alignment_for_contiguous_layout` 等）
-- 后端调度：`auto` / `hctlassEx` / `torch_bf16` / `torch_fp32`（`hctlassEx` 安装时
-  承担 INT8 原生调度，FP8 面回落 BF16 路径）
+- 后端调度：`auto` / `hctlassEx` / `torch_bf16` / `torch_fp32` / `deepjit`（`hctlassEx`
+  安装时承担 INT8 原生调度，FP8 面回落 BF16 路径；`deepjit` 把 BF16 GEMM 路由到
+  `deep_jit` HPCC 扩展的 JIT 编译 kernel——来自 deepjit-mars 项目，实测 4096³ 约
+  99.5 TFLOPS，明显优于通用 hcTriton 84.9 TFLOPS；未安装扩展或形状不满足 128x128x32
+  对齐时自动回落 torch_bf16）
 - Triton 启动签名兼容 shim：`deep_gemm.kernels.mqa.int8.triton_paged`
   （INT8 paged MQA logits，供以 Triton 启动语法调用该 kernel 的框架代码无缝使用）
 
@@ -121,6 +124,19 @@ deep_gemm.fp8_gemm_nt((a_q, a_sf), (b_q, b_sf), d,
 - 算子性能：FP8 面为反量化仿真执行——性能受 BF16 tensor core 与反量化开销约束
   （当前代硬件无 FP8 加速）；BF16/INT8/TF32 面为原生 tensor core 路径。基线数据见
   [AGENTS.md](AGENTS.md) §6
+
+### DeepJIT 后端性能（BF16 GEMM，真机）
+
+`bf16_gemm_nt/nn/tn/tt(..., backend='deepjit')` 走 deepjit-mars 的 JIT HPCC 后端：
+
+| 形状 (M×N×K) | hcBLAS (`torch.matmul`) | hcTriton | DeepGEMM(DeepJIT 版) |
+|---|---|---|---|
+| 4096³ | 194.5 TFLOPS | 84.9 | **99.5** |
+| 8192³ | 225.1 | 88.6 | **103.0** |
+| 4096×4096×14336 | 198.1 | 88.7 | 81.2 |
+
+完整三方对比（含 hctlassEx BF16、±% 与 MMA 峰值基线）见 deepjit-mars 仓库
+`docs/BENCHMARK.md`。
 
 ## Release 情况
 

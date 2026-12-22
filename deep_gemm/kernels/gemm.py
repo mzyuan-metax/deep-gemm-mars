@@ -245,18 +245,67 @@ def _gemm_quantized(a: TensorOrPair, b: TensorOrPair, d: torch.Tensor,
     return _apply_epilogue(result, d, c, alpha, epilogue)
 
 
-def _gemm_bf16(a, b, d: torch.Tensor, orientation: str,
-               c: Optional[torch.Tensor] = None,
-               compiled_dims: str = 'nk',
-               alpha: Optional[float] = None,
-               epilogue=None) -> torch.Tensor:
+def _deepjit_bf16_nt(a: torch.Tensor, b: torch.Tensor,
+                     d: torch.Tensor) -> Optional[torch.Tensor]:
+    """Run a canonical A@B.T BF16 matmul on the deep_jit HPCC extension.
+
+    Returns None when the extension, the dtypes or the shape are not
+    eligible, so the caller can fall back to torch.
+    """
+    if not runtime._deepjit_available():
+        return None
+    if a.dtype != torch.bfloat16 or b.dtype != torch.bfloat16 or \
+            d.dtype != torch.bfloat16:
+        return None
+    if not (a.is_cuda and b.is_cuda and d.is_cuda):
+        return None
+    if a.dim() != 2 or b.dim() != 2:
+        return None
+    m, k = a.shape
+    n, k2 = b.shape
+    if k != k2 or tuple(d.shape) != (m, n):
+        return None
+    if not (a.is_contiguous() and b.is_contiguous() and d.is_contiguous()):
+        return None
+    # Kernel tile alignment: 128x128x32 is the finest specialization.
+    if m % 128 or n % 128 or k % 32:
+        return None
+    try:
+        import deep_jit
+        deep_jit.bf16_gemm_nt(a, b, d)
+        return d
+    except Exception:
+        return None
+
+
+def _gemm_bf16_impl(a, b, d: torch.Tensor, orientation: str,
+                    c: Optional[torch.Tensor] = None,
+                    compiled_dims: str = 'nk',
+                    alpha: Optional[float] = None,
+                    epilogue=None,
+                    backend: Optional[str] = None) -> torch.Tensor:
     a = _check_bf16_operand(a, 'a')
     b = _check_bf16_operand(b, 'b')
+    resolved = runtime.resolve_backend(backend)
     # Stored layouts (upstream convention):
     #   nt: a (m,k), b (n,k)  -> d = a @ b.T
     #   nn: a (m,k), b (k,n)  -> d = a @ b
     #   tn: a (k,m), b (n,k)  -> d = a.T @ b.T
     #   tt: a (k,m), b (k,n)  -> d = a.T @ b
+    if resolved == runtime.BACKEND_DEEPJIT and alpha is None and c is None \
+            and epilogue is None:
+        if orientation == 'nt':
+            an, bn = a, b
+        elif orientation == 'nn':
+            an, bn = a, b.mT
+        elif orientation == 'tn':
+            an, bn = a.mT, b
+        else:  # 'tt'
+            an, bn = a.mT, b.mT
+        out = _deepjit_bf16_nt(an.contiguous(), bn.contiguous(), d)
+        if out is not None:
+            return out
+        # Fall through to torch when ineligible.
     if orientation == 'nt':
         result = torch.matmul(a, b.mT)
     elif orientation == 'nn':
@@ -270,6 +319,16 @@ def _gemm_bf16(a, b, d: torch.Tensor, orientation: str,
     if result.dtype != d.dtype:
         result = result.to(d.dtype)
     return _apply_epilogue(result, d, c, alpha, epilogue)
+
+
+def _gemm_bf16(a, b, d: torch.Tensor, orientation: str,
+               c: Optional[torch.Tensor] = None,
+               compiled_dims: str = 'nk',
+               alpha: Optional[float] = None,
+               epilogue=None,
+               backend: Optional[str] = None) -> torch.Tensor:
+    return _gemm_bf16_impl(a, b, d, orientation, c=c, compiled_dims=compiled_dims,
+                           alpha=alpha, epilogue=epilogue, backend=backend)
 
 
 # ---------------------------------------------------------------------------
@@ -307,24 +366,28 @@ fp8_gemm_tn = fp8_fp4_gemm_tn
 fp8_gemm_tt = fp8_fp4_gemm_tt
 
 
-def bf16_gemm_nt(a, b, d, c=None, compiled_dims='nk', alpha=None, epilogue=None):
+def bf16_gemm_nt(a, b, d, c=None, compiled_dims='nk', alpha=None, epilogue=None,
+                 backend=None):
     return _gemm_bf16(a, b, d, 'nt', c=c, compiled_dims=compiled_dims,
-                      alpha=alpha, epilogue=epilogue)
+                      alpha=alpha, epilogue=epilogue, backend=backend)
 
 
-def bf16_gemm_nn(a, b, d, c=None, compiled_dims='nk', alpha=None, epilogue=None):
+def bf16_gemm_nn(a, b, d, c=None, compiled_dims='nk', alpha=None, epilogue=None,
+                 backend=None):
     return _gemm_bf16(a, b, d, 'nn', c=c, compiled_dims=compiled_dims,
-                      alpha=alpha, epilogue=epilogue)
+                      alpha=alpha, epilogue=epilogue, backend=backend)
 
 
-def bf16_gemm_tn(a, b, d, c=None, compiled_dims='mn', alpha=None, epilogue=None):
+def bf16_gemm_tn(a, b, d, c=None, compiled_dims='mn', alpha=None, epilogue=None,
+                 backend=None):
     return _gemm_bf16(a, b, d, 'tn', c=c, compiled_dims=compiled_dims,
-                      alpha=alpha, epilogue=epilogue)
+                      alpha=alpha, epilogue=epilogue, backend=backend)
 
 
-def bf16_gemm_tt(a, b, d, c=None, compiled_dims='mn', alpha=None, epilogue=None):
+def bf16_gemm_tt(a, b, d, c=None, compiled_dims='mn', alpha=None, epilogue=None,
+                 backend=None):
     return _gemm_bf16(a, b, d, 'tt', c=c, compiled_dims=compiled_dims,
-                      alpha=alpha, epilogue=epilogue)
+                      alpha=alpha, epilogue=epilogue, backend=backend)
 
 
 # ---------------------------------------------------------------------------

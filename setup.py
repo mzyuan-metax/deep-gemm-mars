@@ -12,7 +12,7 @@ import re
 from setuptools import setup, find_packages
 
 FRAMEWORK_NAME = 'DeepGEMM'
-BASE_VERSION = '0.5.0'
+BASE_VERSION = '0.5.1'
 SDK_VERSION = os.environ.get('DG_HPCC_SDK_VERSION', '3.10.2.6')
 
 

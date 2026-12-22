@@ -158,6 +158,28 @@ def test_bf16_gemm():
     print()
 
 
+def test_bf16_gemm_deepjit_backend():
+    """BF16 GEMM through the optional ``deepjit`` backend (deep_jit HPCC ext)."""
+    print('Testing BF16 GEMM deepjit backend:')
+    try:
+        import deep_jit  # noqa: F401
+    except ImportError:
+        print(' > deep_jit extension not installed: skipped')
+        print()
+        return
+    torch.manual_seed(SEED)
+    for m, n, k in SHAPES:
+        a = torch.randn((m, k), device='cuda', dtype=torch.bfloat16)
+        b = torch.randn((n, k), device='cuda', dtype=torch.bfloat16)
+        ref = (a.float() @ b.float().mT).to(torch.bfloat16)
+        d = torch.empty((m, n), dtype=torch.bfloat16, device='cuda')
+        deep_gemm.bf16_gemm_nt(a, b, d, backend='deepjit')
+        diff = calc_diff(d, ref)
+        assert_check(diff < 1e-3, f'bf16 deepjit nt m={m}: {diff:.2e}')
+        print(f' > m={m} n={n} k={k} deepjit nt diff={diff:.2e} OK')
+    print()
+
+
 def test_m_grouped_gemm():
     print('Testing M-grouped GEMMs (contiguous + masked, FP8 & BF16):')
     torch.manual_seed(SEED)
@@ -307,6 +329,7 @@ if __name__ == '__main__':
     test_fp8_gemm_orientations()
     test_fp8_gemm_epilogues()
     test_bf16_gemm()
+    test_bf16_gemm_deepjit_backend()
     test_m_grouped_gemm()
     test_einsum()
     test_gated_surfaces()
