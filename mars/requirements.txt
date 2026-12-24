@@ -1,0 +1,15 @@
+# deep-gemm-mars 运行依赖（单一事实源；精确版本）
+#
+# 纯 Python wheel——构建无额外依赖（setuptools，随构建环境）。
+# 运行依赖 = Mars HTHPCC 版 PyTorch（平台栈提供，实测
+# 2.13.1+torch2.13.1-hpcc3.10.2.6；不在本文件锁定平台栈版本——
+# 随构建环境变化，见 mars/ENV.md 快照）。
+#
+# 可选后端（不声明为依赖——未安装时 auto 调度回落 torch_bf16）：
+#   hctlassEx   厂商 INT 量化 GEMM 原生包（可导入时承担 INT8 原生调度）
+#   deep_jit    deepjit-mars HPCC 扩展（backend='deepjit' BF16 GEMM 路由）
+#
+# 离线安装：pip install --no-index --no-deps <deep_gemm wheel 路径>
+#（或 bash mars/scripts/install_deps.sh）
+
+torch>=2.0

@@ -1,148 +1,178 @@
 # deep-gemm-mars
 
-## 概述
+## 1. Overview
 
-DeepGEMM 是一个统一的高性能 tensor core 算子库，汇集了现代大语言模型的关键计算原语——
-GEMM（FP8、FP4、BF16）、融合 MoE（Mega MoE）、lightning indexer 的 MQA 打分、
-HyperConnection（HC）等——于单一 CUDA 代码库中；所有 kernel 通过 DeepJIT 运行时编译，
-安装期无需 CUDA 编译。本仓库是 DeepGEMM 面向 Mars HTHPCC 平台的源码移植：保留上游
-API 契约（签名、scale factor 约定、epilogue 语义），执行层替换为 Mars GPU tensor core
-路径（BF16/FP32 精确反量化语义 + 可选 hctlassEx 原生 INT8 后端）。
+DeepGEMM is a unified high-performance tensor core kernel library gathering the
+key computation primitives of modern large language models — GEMMs (FP8, FP4,
+BF16), fused MoE (Mega MoE), MQA scoring for the lightning indexer,
+HyperConnection (HC) and more — in a single codebase. This repository is the
+source port of DeepGEMM for the **Mars HTHPCC platform**: it preserves the
+upstream API contract (signatures, scale-factor conventions, epilogue
+semantics) and executes through Mars GPU tensor-core paths — FP8 workloads run
+via exact dequantization (E4M3/E5M2 losslessly embedded in FP32/BF16) with
+BF16/FP32 matmuls and FP32 accumulation, since the current Mars GPU generation
+has no FP8 tensor cores. The package is a **pure Python wheel** (no JIT, no
+native extension).
 
-> 上游源：[deepseek-ai/DeepGEMM](https://github.com/deepseek-ai/DeepGEMM)（MIT）。
-> **Mars 版本**：`DeepGEMM0.5.0-hpcc3.10.2.6`——本仓发布版本标识；其余版本线信息见
-> tags 与 [AGENTS.md](AGENTS.md)。
+> Upstream: [deepseek-ai/DeepGEMM](https://github.com/deepseek-ai/DeepGEMM)
+> (MIT). Version-line note: the `0.5.x` line is the vendor reference package's
+> own line (upstream history has no 0.5.0 — lineage 1.0.0 → 2.x, verified via
+> full-history search); the port baseline is the upstream functional
+> generation (2.6.x–2.9.x API surface) that the vendor stack integrations
+> correspond to. Details: [AGENTS.md](AGENTS.md) and
+> [mars/docs/UPSTREAM-TRACK.md](mars/docs/UPSTREAM-TRACK.md).
 
-## 特性
+### Versions
 
-**支持**：
-
-- FP8（E4M3/E5M2）缩放 GEMM：`fp8_gemm_nt/nn/tn/tt`（及 `fp8_fp4_gemm_*` 别名面），
-  1×128 per-token 与 128×128 block 配方、FLOAT32 scale factor（packed UE8M0 输入
-  透明解包）；执行为 FP8 精确反量化 + BF16 tensor core matmul（matmul 内 FP32 累加），
-  或 `torch_fp32` 高精度模式
-- BF16 GEMM：`bf16_gemm_nt/nn/tn/tt`（原生 BF16 tensor core）
-- M-grouped GEMM：contiguous（`grouped_layout`）与 masked（`masked_m`/`expected_m`）
-  两种布局，FP8 与 BF16 双面；`fp8_m_grouped_gemm_nt_masked` 等上游别名
-- Einsum：`bmk,bnk->mn`、`bhr,hdr->bhd`、`bhd,hdr->bhr`、`bhd,bhr->hdr` 四个硬编码
-  表达式（BF16 输入，FP32 求值）+ `fp8_einsum`
-- MQA logits（lightning indexer 打分，weighted-ReLU 语义）：prefill 与 paged 两形态，
-  FP8/BF16/INT8 三种操作数格式；调度 workspace API（`get_paged_mqa_logits_metadata`，
-  含 `workers_per_sm`）；INT8 paged sparse（published blocks）形态（schedule 格式由本
-  移植定义，见 AGENTS.md）
-- `tf32_hc_prenorm_gemm`：误差补偿 TF32 prenorm GEMM（TF32 开/关两种环境设置下均达
-  FP32 级精度），支持 split-K 形态
-- 量化/布局工具：per-token / per-channel / per-block / per-custom-dims FP8 量化、
-  FP4 E2M1 量化、UE8M0 取整与打包、cast-back 反量化、no-TMA 布局助手（恒等语义）
-- 运行时配置 API：`set/get_num_sms`、`tc_util`、`pdl`、deterministic、compile-mode
-  状态、contiguous 布局对齐（`get/set_mk_alignment_for_contiguous_layout` 等）
-- 后端调度：`auto` / `hctlassEx` / `torch_bf16` / `torch_fp32` / `deepjit`（`hctlassEx`
-  安装时承担 INT8 原生调度，FP8 面回落 BF16 路径；`deepjit` 把 BF16 GEMM 路由到
-  `deep_jit` HPCC 扩展的 JIT 编译 kernel——来自 deepjit-mars 项目，实测 4096³ 约
-  115.2 TFLOPS，明显优于通用 hcTriton 84.9 TFLOPS；未安装扩展或形状不满足 128x128x32
-  对齐时自动回落 torch_bf16）
-- Triton 启动签名兼容 shim：`deep_gemm.kernels.mqa.int8.triton_paged`
-  （INT8 paged MQA logits，供以 Triton 启动语法调用该 kernel 的框架代码无缝使用）
-
-**不支持 / 已知限制**（细节与实测见 [AGENTS.md](AGENTS.md)）：
-
-- FP4（E2M1）硬件操作数与 NVFP4：当前代 Mars GPU 硬件无 FP4 tensor core（显式报错）
-- 硬件 FP8 tensor core JIT 执行路径：本栈不存在（离线构建工具链无法翻译 FP8
-  tensor-core PTX，且当前代 Mars GPU 无 FP8 tensor core）——FP8 工作负载经精确
-  反量化路径执行，数值语义与上游 FP8 kernel 对齐（FP32 累加）
-- UE8M0 scale 格式 kernel 执行：仅 FLOAT32 scale（UE8M0 仅作为 packed 输入编码接受）
-- MegaMoE / MegaGate / mega_mhc（超连接融合 kernel）：超出移植范围（显式报错）
-- k-grouped（split-K wgrad）GEMM：超出移植范围（显式报错；框架集成无消费方）
-- grouped GEMM 的 PSUM 操作数布局：使用 `masked_m`/`grouped_layout` 标准布局
-- SM100 contiguous sparse MQA 形态、einsum 的 FP8 输出对：门控（显式报错）
-- 随机舍入（stochastic rounding）epilogue：门控
-
-**模型量化支持**（真卡实测门控口径，`calc_diff` 归一化差异）：
-
-| 量化形态 | 支持状态 | 实测门控 |
+| Branch | Version | Highlights |
 |---|---|---|
-| BF16 激活 × BF16 权重 | 原生 tensor core | < 1e-3（vs FP32 参考） |
-| FP8 E4M3：1×128 per-token 激活 × 128×128 block 权重 | 精确反量化仿真执行 | 语义轨：`torch_fp32` < 1e-6，`torch_bf16` < 3e-2（vs 反量化 FP32 参考）；量化轨 < 1e-2（vs 原始 BF16 参考） |
-| FP8 E5M2 | 同上 | 同上 |
-| INT8 per-token（scale 折入权重）MQA logits | 原生 INT8 执行 | < 1e-4（量化噪声级，vs 反量化参考） |
-| TF32 prenorm GEMM | 误差补偿路径 | < 1e-8（上游同门控） |
-| FP4 / NVFP4 / UE8M0 kernel 格式 | 不支持（硬件/栈缺口，显式报错） | — |
+| `v0.5.0` (tag) | 0.5.0 | Baseline port: GEMM/grouped/einsum/MQA logits/HC prenorm contract surface + honest gating; released wheel |
+| `v0.5.1` | 0.5.1 | Adds the optional DeepJIT backend routing for BF16 GEMM (`backend='deepjit'`, deepjit-mars extension) |
+| `main` | 0.5.1 line | Current development line: full functional-test loop (`mars/tests/`, one-click runner), FP4 entry-point honest gating fix, performance observation bench, `mars/` documentation set |
 
-**分支与版本特性**：
+## 2. Features
 
-| 分支 | 版本 | 特性要点 |
-|---|---|---|
-| `main` | 0.5.0 | 当前版本线：GEMM/grouped/einsum/MQA logits/HC prenorm 全契约面 + 诚实门控 |
-| `v0.5.0` | 0.5.0 | 与 tag 同版本的发布分支 |
+**Supported** (per-item verification in
+[mars/reports/](mars/reports/) and [AGENTS.md](AGENTS.md)):
 
-## 编译
+- FP8 (E4M3/E5M2) scaled GEMM: `fp8_gemm_nt/nn/tn/tt` with 1×128 per-token
+  and 128×128 block recipes, FLOAT32 scale factors (packed UE8M0 inputs
+  transparently unpacked); executed as exact dequantization + BF16/FP32
+  matmul (FP32 accumulation inside the matmul), or `torch_fp32`
+  high-precision mode
+- BF16 GEMM: `bf16_gemm_nt/nn/tn/tt` (native tensor cores)
+- M-grouped GEMMs: contiguous (`grouped_layout`) and masked (`masked_m`)
+  layouts, FP8 and BF16 sides, with upstream alias names
+- Einsum: the four hardcoded expressions (`bmk,bnk->mn`, `bhr,hdr->bhd`,
+  `bhd,hdr->bhr`, `bhd,bhr->hdr`) + `fp8_einsum`
+- MQA logits (lightning indexer scoring, weighted-ReLU semantics): prefill
+  and paged forms, FP8/BF16/INT8 operand formats; scheduling workspace APIs
+  (incl. `workers_per_sm`); INT8 paged-sparse form (schedule format defined
+  by this port, round-trip invariant verified)
+- `tf32_hc_prenorm_gemm`: error-compensated TF32 prenorm GEMM (FP32-level
+  accuracy with TF32 on or off), split-K form
+- Quantization/layout utilities: per-token/per-channel/per-block/
+  per-custom-dims FP8 quantization, FP4 E2M1 software quantization, UE8M0
+  rounding/packing, cast-back dequantization, no-TMA layout helpers
+- Runtime configuration APIs and backend dispatch: `auto` / `hctlassEx` /
+  `torch_bf16` / `torch_fp32` / `deepjit` (optional backends fall back
+  automatically when the extension is absent)
+- Triton launch-signature compatibility shim for the INT8 paged MQA logits
+  kernel (framework callers using Triton launch syntax)
 
-前置条件：Python ≥ 3.10 与 Mars HTHPCC 版 PyTorch（含 torch 运行时即可；纯 Python
-包，无需 GPU 编译工具链）。
+**Not supported** (honest gating — explicit errors with concrete reasons;
+full list with causes in [mars/reports/ops-coverage.md](mars/reports/ops-coverage.md)):
 
-```bash
-pip install .                      # 或离线：
-python setup.py bdist_wheel        # 产物 dist/*.whl
-pip install --no-index --no-deps dist/deep_gemm-*.whl
+- FP4 (E2M1) / NVFP4 hardware operands — no FP4 tensor cores on the current
+  Mars GPU generation (hardware gap)
+- Hardware FP8 tensor-core execution path — FP8 workloads run through the
+  exact-dequantization path instead (numerical semantics aligned with the
+  upstream FP8 kernels)
+- UE8M0 scale format as a kernel execution mode — FLOAT32 scales only
+  (matches the vendor integration convention)
+- MegaMoE / MegaGate / mega_mhc, k-grouped (split-K wgrad) GEMMs, PSUM
+  operand layout, SM100 contiguous-sparse MQA, FP8-output einsum pairs,
+  stochastic-rounding epilogues — out of scope, explicit errors
+
+## 3. Functionality
+
+Core capabilities: FP8/BF16 scaled GEMM for LLM weight/activation workloads
+(e.g. DeepSeek-V3/R1-style block-scale FP8 GEMM), lightning-indexer MQA
+scoring paths (DeepSeek-V4-style, via framework integrations), INT8 paged MQA
+logits for index caching, and error-compensated hyperconnection prenorm GEMM.
+
+**Test coverage** (categories this project covers; per-item lists in
+[mars/reports/](mars/reports/), real-card data in [AGENTS.md](AGENTS.md) §6):
+
+- Operators: **21/32 supported, coverage 65.6%** — all GEMM kernel paths
+  (FP8/BF16 × orientations × grouped), MQA logits family (FP8/BF16/INT8 ×
+  prefill/paged/sparse), HC prenorm GEMM, quantization primitives; unsupported
+  items are hardware-gated (FP4) or out-of-scope fused surfaces, each with a
+  concrete reason.
+- Function API: **76/105 supported, coverage 72.4%** (+2 pending re-verification,
+  not counted); all 88 API names referenced by the reference integrations
+  (sglang/vllm contract surface) are present and exercised.
+- Real-card run: 6/6 suites ALL PASS (`mars/tests/`, 2026-12-24), plus
+  performance observation bench (absolute values in
+  [mars/PERF.md](mars/PERF.md)).
+
+## 4. Prompt
+
+Copy-paste starter prompt (full version: [mars/PROMPT.md](mars/PROMPT.md)):
+
+```text
+Port-verify deep-gemm-mars on a Mars HTHPCC machine:
+1. Check GPU idle (ht-smi); pick an idle GPU, queue with flock.
+2. Build: python setup.py bdist_wheel  (pure Python, no GPU toolchain).
+3. Install into an isolated venv: pip install --no-index --no-deps dist/deep_gemm-*.whl
+4. Run the full loop: bash mars/tests/run_all.sh --gpu <N> --bench
+   (HPCC_PATH is exported automatically; must precede `import torch`).
+5. Judge: every suite ends with ALL PASS; gated surfaces must raise with
+   concrete reasons; FP8 semantics track vs the FP32 dequantized reference.
 ```
 
-完整构建环境、隔离 venv 口径与实机注意事项见 [AGENTS.md](AGENTS.md)。
-
-## 验证
+## 5. Build
 
 ```bash
-python tests/test_gemm.py
-python tests/test_attention.py
-python tests/test_utils.py
-python tests/test_hyperconnection.py
-python tests/test_contract.py
+python setup.py bdist_wheel
+# artifact: dist/deep_gemm-<version>-py3-none-any.whl
 ```
 
-测试条件：Mars GPU、装有 Mars HTHPCC 版 torch 的隔离 venv；FP8/INT8 对拍参考为
-FP32 反量化参考（语义轨）与原始 BF16 matmul（量化轨）；逐项测试数据见
-[AGENTS.md](AGENTS.md) §6。
+Details, isolated-venv layout and optional backends: [mars/QUICK_START.md](mars/QUICK_START.md).
 
-## 运行
+## 6. Verify
+
+```bash
+bash mars/tests/run_all.sh --gpu 1          # all suites, GPU lock + logs
+bash mars/tests/run_all.sh --gpu 1 --bench  # + performance observation
+```
+
+Test conditions and per-item data: [AGENTS.md](AGENTS.md) §6–§7; usage:
+[mars/docs/README.md](mars/docs/README.md).
+
+## 7. Run (Demo)
 
 ```python
+# requires HPCC_PATH exported before `import torch`, and an idle GPU
 import torch
 import deep_gemm
 from deep_gemm.utils import per_token_cast_to_fp8, per_block_cast_to_fp8
 
 a = torch.randn((4096, 7168), device='cuda', dtype=torch.bfloat16)
 b = torch.randn((7168, 7168), device='cuda', dtype=torch.bfloat16)
-a_q, a_sf = per_token_cast_to_fp8(a, use_ue8m0=False)          # 1x128 配方
-b_q, b_sf = per_block_cast_to_fp8(b, use_ue8m0=False)          # 128x128 配方
+a_q, a_sf = per_token_cast_to_fp8(a, use_ue8m0=False)      # 1x128 recipe
+b_q, b_sf = per_block_cast_to_fp8(b, use_ue8m0=False)      # 128x128 recipe
 d = torch.empty((4096, 7168), device='cuda', dtype=torch.bfloat16)
 deep_gemm.fp8_gemm_nt((a_q, a_sf), (b_q, b_sf), d,
                       recipe=(1, 128, 128), backend='torch_bf16')
 ```
 
-- Demo 案例：`tests/` 五个套件即最小可运行 demo（含量化→GEMM→对拍全链路）
-- 模型：DeepSeek-V3/R1 系 FP8 block-scale GEMM 工作负载、DeepSeek-V4 lightning
-  indexer 打分路径（经框架集成调用）
-- 算子性能：FP8 面为反量化仿真执行——性能受 BF16 tensor core 与反量化开销约束
-  （当前代硬件无 FP8 加速）；BF16/INT8/TF32 面为原生 tensor core 路径。基线数据见
-  [AGENTS.md](AGENTS.md) §6
+The suites under [mars/tests/](mars/tests/) are runnable end-to-end demos
+(quantize → GEMM → reference comparison). Usage notes:
+[mars/QUICK_START.md](mars/QUICK_START.md).
 
-### DeepJIT 后端性能（BF16 GEMM，真机）
+## 8. Requirements
 
-`bf16_gemm_nt/nn/tn/tt(..., backend='deepjit')` 走 deepjit-mars 的 JIT HPCC 后端：
+- **Hardware**: Mars GPU (check idle state before testing; shared machines
+  must queue, never preempt).
+- **Software**: HTHPCC SDK ≥ 3.10; Mars HTHPCC PyTorch; Python ≥ 3.10.
+- **Key dependencies**:
 
-| 形状 (M×N×K) | hcBLAS (`torch.matmul`) | hcTriton | DeepGEMM(DeepJIT 版) |
-|---|---|---|---|
-| 4096³ | 194.5 TFLOPS | 84.9 | **115.2** |
-| 8192³ | 225.1 | 88.6 | **121.0** |
-| 4096×4096×14336 | 198.1 | 88.7 | **116.5** |
+| Dependency | Version | Note |
+|---|---|---|
+| PyTorch (Mars HTHPCC build, [pytorch-mars](https://github.com/mzyuan-metax/pytorch-mars)) | 2.13.1 | platform stack; runtime dependency only |
+| hctlassEx (optional) | — | vendor INT native backend; auto fallback when absent |
+| deep_jit (optional, [deepjit-mars](https://github.com/mzyuan-metax/deepjit-mars)) | — | `backend='deepjit'` BF16 GEMM routing |
 
-完整三方对比（含 hctlassEx BF16、±% 与 MMA 峰值基线）见 deepjit-mars 仓库
-`docs/BENCHMARK.md`。
+Dependency file: [mars/requirements.txt](mars/requirements.txt); installer:
+[mars/scripts/install_deps.sh](mars/scripts/install_deps.sh) (offline-aware).
 
-## Release 情况
+## 9. Release status
 
-各版本以 tag 发布，预编译 wheel 见附件；见 [Releases](../../releases) 页。
-许可与引用：见 [LICENSE](LICENSE)（MIT，上游版权保留）；若对您的研究有帮助，请引用
-原始工作：
+Each version line ships as a tag with a prebuilt pure-Python wheel attached;
+see the [Releases](../../releases) page. License and citation: see
+[LICENSE](LICENSE) (MIT, upstream copyright retained). If this work helps
+your research, please cite the original work:
 
 ```bibtex
 @misc{deepgemm2025,

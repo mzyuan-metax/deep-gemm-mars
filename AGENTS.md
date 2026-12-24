@@ -12,7 +12,9 @@
   kwarg、`workers_per_sm`、INT8/BF16 mqa logits 变体、INT8 paged sparse schedule）。
 - **Mars 版本标识**：`DeepGEMM0.5.0-hpcc3.10.2.6`（0.5.1 起 `DeepGEMM0.5.1-hpcc3.10.2.6`）。wheel 本地版本段经 setuptools
   规范化后实测形态：`deep_gemm-0.5.0+deepgemm0.5.0.hpcc3.10.2.6-py3-none-any.whl`
-  （大写归一为小写、连字符归一为点；`pip install` 实测可解析，`pip show` 回读一致）。
+  （大写归一为小写、连字符归一为点；`pip install` 实测可解析，`pip show` 回读一致）；
+  0.5.1 线实测：`deep_gemm-0.5.1+deepgemm0.5.1.hpcc3.10.2.6-py3-none-any.whl`
+  （2026-12-24 真机构建安装回读一致；`__init__.__version__` 已同步 0.5.1）。
 - **目标栈**：Mars GPU（当前代 Mars 架构）。
   执行层 = PyTorch（hcBLAS backing）tensor core 路径；无 JIT 编译、无 native 扩展
   （纯 Python wheel，py3-none-any）。
@@ -63,14 +65,21 @@ deep_gemm/
 ├── __init__.py              # 公共 API 面（上游签名 + backend kwarg）+ 配置状态
 ├── runtime.py               # 运行时状态/后端调度（替代上游 JIT 引擎）
 ├── kernels/
-│   ├── gemm.py              # FP8/BF16 GEMM、grouped、einsum（核心数值面）
+│   ├── gemm.py              # FP8/BF16 GEMM、grouped、einsum（核心数值面；FP4-only 入口诚实门控）
 │   ├── attention.py         # MQA logits 家族（prefill/paged/sparse，FP8/BF16/INT8）
 │   ├── hyperconnection.py   # tf32_hc_prenorm_gemm（误差补偿）+ mega_mhc 门控
 │   ├── gated.py             # 诚实门控面（显式报错 + 原因）
 │   └── mqa/int8/triton_paged.py  # Triton 启动签名兼容 shim（框架调用方兼容）
 ├── utils/                   # math（量化原语，上游移植）/ layout（no-TMA 语义）/ dist
 └── testing/                 # bench/calc_diff/assert 助手（上游移植 + Mars 适配）
-tests/                       # 五个验证套件（可独立运行）
+mars/                        # 移植新增文件统一目录（见 mars/README.md）
+├── tests/                   # 六个验证套件 + run_all.sh 一键入口（HPCC_PATH 自动 export + flock GPU 排队）
+├── reports/                 # 四态覆盖率清单（ops-coverage / api-coverage）
+├── benchmarks/              # 性能观测脚本 + 原始结果 JSON
+├── docs/                    # PORT-HISTORY / KNOWN-ISSUES / PORT-DIFF / UPSTREAM-TRACK + 索引
+├── ops/                     # 算子测试入口（指向 tests/ 与 reports/）
+├── scripts/install_deps.sh  # 离线感知依赖安装
+└── QUICK_START / ENV / PERF / PROMPT / requirements.txt / README.orig.md
 ```
 
 ## 4. 构建指南
@@ -102,13 +111,17 @@ python -m venv ~/venv-deepgemm
   `backend=` kwarg（其它 GEMM 入口同样接受 backend）。
 - 可达条件：`deep_jit` Python 扩展可导入（`deep_jit.bf16_gemm_nt` 存在）、
   BF16 输入输出、M/N 为 128 倍数、K 为 32 倍数、连续 2-D CUDA 张量、
-  无 alpha/c/epilogue。任一不满足自动回落 `torch_bf16`（不报错，保证 API 兼容）。
+  无 alpha/c/epilogue。**语义口径（2026-12-24 实测澄清）**：显式
+  `backend='deepjit'` 且扩展缺失 → `RuntimeError`（与显式 `hctlassEx` 行为
+  一致，不静默降级）；`auto`/None 与「扩展在但形状/dtype 不符」→ 自动回落
+  `torch_bf16`（不报错，保证 API 兼容）。
 - 执行路径：`deep_jit.bf16_gemm_nt` → DeepJIT `Runtime<HPCC>` → htcc 编译/缓存 →
   `hcModuleLaunchKernel`。kernel 源来自 deepjit-mars 仓库 `examples/deepgemm-cpp/`。
 - 性能（4096³）：DeepJIT 版 115.2 TFLOPS vs hcBLAS 194.5 vs hcTriton 84.9（详见
-  deepjit-mars `docs/BENCHMARK.md`）。
+  deepjit-mars `docs/BENCHMARK.md`；本仓 mars/PERF.md 同步收录）。
 - 已知：`deep_jit` 扩展不在本仓构建/发布（属于 deepjit-mars 仓库），本仓只做
   可选后端路由；扩展缺失时 `auto` 仍选 `hctlassEx`/`torch_bf16`。
+  真机当前未安装该扩展（功能测试窗口实测：显式请求报错、auto 回落均实证）。
 
 ## 6. 已知问题与规避（实机踩坑）
 
@@ -154,6 +167,39 @@ python -m venv ~/venv-deepgemm
   （33,981 B；sha256 见交付报告；隔离 venv `pip install --no-index --no-deps` 实测
   解析成功、`pip show` 回读一致、导入可用）。
 
+### 7.1 功能测试闭环（2026-12-24，规范 v2 口径）
+
+环境：Mars GPU×2，**GPU1**（flock `/home/test/.gpu-test.lock` 排队；GPU0 外部
+服务负载勿动）；torch 2.13.1+torch2.13.1-hpcc3.10.2.6；隔离 venv `venv-deepgemm`
+重装 main wheel（0.5.1，构建安装日志留真机 /tmp）。一键入口：
+`bash mars/tests/run_all.sh --gpu 1 [--bench]`（HPCC_PATH 自动 export + flock +
+日志落盘 `mars/tests/logs/<时间戳>/`）。
+
+| 运行 | 结果 |
+|---|---|
+| **main（6 套件）** | test_gemm / test_attention / test_utils / test_hyperconnection / test_contract / **test_mars_platform（新增）** 全 PASS |
+| **v0.5.0（独立树，出厂 5 套件）** | 全 PASS（分支树差异面独立验证） |
+| FP4 入口探针 | v0.5.0：`fp4_gemm_nt` 静默别名、数值错误（max-rel 683.8 实证）；main：显式 `HardwareGapError`（修复后） |
+| 性能观测 bench | bf16_gemm_nt LLM 形 187.5 / 8192³ 213.2 TFLOPS；fp8_gemm_nt[torch_bf16] 4096³ 50.2（语义轨 4.54e-6）/ LLM 形 63.5；fp8[torch_fp32] 20.6（语义轨 0.00e+00）；fp8_mqa_logits prefill 1.559 ms；tf32_hc_prenorm 7.3 TFLOPS（绝对值与条件见 mars/PERF.md，原始 JSON 入 mars/benchmarks/） |
+| dist 单 rank 探针 | 测试窗口 GPU1 外部负载受阻（htkwCreateQueueBlock 超时）→ 延迟探针待复测（KNOWN-ISSUES #2，不计覆盖率分母） |
+
+新增套件 test_mars_platform 覆盖面：后端解析语义（auto/显式不可用报错/无效名
+ValueError/compute_dtype 映射）、FP8 软件执行诚实性探针（语义轨 < 1e-6 + fp8
+设备张量能力）、FP4 入口门控（HardwareGapError + 原因文案）、MegaMoE 家族 11 项、
+其它门控面（k-grouped/batched_syrk/symm/contiguous sparse/mega_mhc/三个 epilogue）、
+locality 单域语义、运行时状态往返（18 项）。
+
+**测试覆盖明细（§5A 四态清单）**：`mars/reports/ops-coverage.md`（算子 21/32 =
+65.6%）、`mars/reports/api-coverage.md`（函数 API 76/105 = 72.4% + 2 初判待复测）；
+不支持项逐条含原因（硬件门控/编译器缺口/上游未实现/有意裁剪）；初判不支持登记
+`mars/docs/KNOWN-ISSUES.md`。复现入口：`mars/tests/run_all.sh`；测试脚本用法：
+`mars/docs/README.md`。
+
+**分支等价比对（2026-12-24）**：main vs v0.5.1 树不等价——仅 AGENTS.md/README.md
+文档差异，**代码树逐字节一致**（main 测试覆盖 v0.5.1 代码）；v0.5.0 vs v0.5.1
+不等价（DeepJIT 后端差异 6 文件 +160/−27）→ v0.5.0 独立树分别测试。证据与
+逐对 diff 记录：`mars/docs/PORT-HISTORY.md`。
+
 ## 8. 已知限制 / 边界（调用方须知）
 
 1. **FP8 = 仿真执行**：当前代 Mars GPU 无 FP8 tensor core，且离线构建工具链无法
@@ -163,6 +209,10 @@ python -m venv ~/venv-deepgemm
    `torch_bf16` 后端为 BF16 级（< 3e-2）。硬件 FP8 需下一代硬件（FP8 MMA 能力）
    + 工具链 PTX 翻译支持。
 2. **FP4/NVFP4 门控**：硬件无 FP4——相关入口显式报错（`HardwareGapError`）。
+   注意版本差异：main 线 `fp4_gemm_nt`/`m_grouped_fp4_gemm_nt_contiguous`/
+   `m_grouped_fp4_gemm_nt_masked` 为诚实门控；**v0.5.0 线为静默别名**（packed
+   FP4 操作数被按 FP8 解释、数值错误——2026-12-24 探针实证 max-rel 683.8，
+   KNOWN-ISSUES #1）。v0.5.0 已发布不回填；调用方须用 main/v0.5.1+。
 3. **UE8M0 kernel 格式不支持**：仅 FLOAT32 scale（与厂商集成一致）；packed UE8M0
    输入编码透明解包。
 4. **MegaMoE / MegaGate / mega_mhc / k-grouped / PSUM 布局 / SM100 contiguous
