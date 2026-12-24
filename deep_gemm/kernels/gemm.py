@@ -359,7 +359,13 @@ fp8_fp4_gemm_tn = _make_gemm_api('tn')
 fp8_fp4_gemm_tt = _make_gemm_api('tt')
 
 # Upstream alias names
-fp4_gemm_nt = fp8_fp4_gemm_nt
+def fp4_gemm_nt(*args, **kwargs):
+    # FP4-only entry point: the current Mars GPU generation has no FP4
+    # tensor-core hardware, so this surface is honestly gated (the FP8 and
+    # BF16 paths below are the supported operand formats).
+    gated.raise_fp4_unsupported('fp4_gemm_nt')
+
+
 fp8_gemm_nt = fp8_fp4_gemm_nt
 fp8_gemm_nn = fp8_fp4_gemm_nn
 fp8_gemm_tn = fp8_fp4_gemm_tn
@@ -523,8 +529,16 @@ fp8_m_grouped_gemm_nt_masked = m_grouped_fp8_fp4_gemm_nt_masked
 m_grouped_fp8_gemm_nt_contiguous = m_grouped_fp8_fp4_gemm_nt_contiguous
 m_grouped_fp8_gemm_nn_contiguous = m_grouped_fp8_fp4_gemm_nn_contiguous
 m_grouped_fp8_gemm_nt_masked = m_grouped_fp8_fp4_gemm_nt_masked
-m_grouped_fp4_gemm_nt_contiguous = m_grouped_fp8_fp4_gemm_nt_contiguous
-m_grouped_fp4_gemm_nt_masked = m_grouped_fp8_fp4_gemm_nt_masked
+
+
+def m_grouped_fp4_gemm_nt_contiguous(*args, **kwargs):
+    # FP4-only entry point: gated on the hardware FP4 gap (see fp4_gemm_nt).
+    gated.raise_fp4_unsupported('m_grouped_fp4_gemm_nt_contiguous')
+
+
+def m_grouped_fp4_gemm_nt_masked(*args, **kwargs):
+    # FP4-only entry point: gated on the hardware FP4 gap (see fp4_gemm_nt).
+    gated.raise_fp4_unsupported('m_grouped_fp4_gemm_nt_masked')
 
 
 # ---------------------------------------------------------------------------
