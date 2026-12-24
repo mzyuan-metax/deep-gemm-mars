@@ -7,7 +7,7 @@
 | 算子测试脚本 | [`../tests/`](../tests/)——test_gemm.py（FP8/BF16 GEMM 双轨）、test_attention.py（MQA logits 家族）、test_hyperconnection.py（prenorm GEMM） |
 | 一键运行 | `bash ../tests/run_all.sh --gpu 1` |
 | 覆盖率总结清单（四态） | [`../reports/ops-coverage.md`](../reports/ops-coverage.md)（21/32 = 65.6%） |
-| 函数 API 清单（四态） | [`../reports/api-coverage.md`](../reports/api-coverage.md)（76/105 = 72.4%） |
+| 函数 API 清单（四态） | [`../reports/api-coverage.md`](../reports/api-coverage.md)（78/107 = 72.9%） |
 | 性能观测 | [`../PERF.md`](../PERF.md) + [`../benchmarks/`](../benchmarks/)（原始 JSON） |
 | 逐项明细（用法/判读） | [`../docs/README.md`](../docs/README.md) |
 

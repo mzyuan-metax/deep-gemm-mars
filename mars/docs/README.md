@@ -10,7 +10,7 @@
 ## 逐项支持/不支持清单（四态）
 
 - 算子级：[`../reports/ops-coverage.md`](../reports/ops-coverage.md)（21/32 = 65.6%）
-- 函数 API 级：[`../reports/api-coverage.md`](../reports/api-coverage.md)（76/105 = 72.4% + 2 初判待复测）
+- 函数 API 级：[`../reports/api-coverage.md`](../reports/api-coverage.md)（78/107 = 72.9%，含 2 条转支持）
 
 ## 测试脚本用法
 

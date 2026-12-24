@@ -21,19 +21,21 @@
 - **状态**：**已解决（main，fix 提交）**；v0.5.0 线保持发布原样（不回填——
   已发布 tag 的重写式修复需单独决策）。
 
-## #2 `init_dist` / `uneven_all_gather` 单 rank 探针受阻（待复测）
+## #2 `init_dist` / `uneven_all_gather` 单 rank 探针受阻 → 复测通过（已解决/转支持）
 
-- **现象**：单 rank 退化探针（world_size=1）在测试窗口触发
+- **现象**：单 rank 退化探针（world_size=1）在功能测试闭环窗口触发
   `htkwCreateQueueBlock ioctl ... timeout` 重试循环——GPU1 当时被外部负载
   （vllm 服务进程）占用，队列创建挂起（工作区纪律：不抢卡）。
 - **根因**：外部 GPU 负载（非本包缺陷）；`init_dist` 为纯 torch.distributed
   直通（backend='nccl' → 平台 HCCL 映射），无平台专有逻辑。
-- **规避**：等卡空闲复测（延迟探针脚本已部署，卡空闲自动执行）；多 rank
-  场景属框架集成范畴（sglang/vllm 包装层消费）。
+- **规避/解决**：延迟探针（等卡空闲自动执行）首次运行仍撞负载切换窗口超时；
+  **2026-12-24 卡空闲窗口复测通过**：`DIST-PROBE-OK`（world=1，
+  `uneven_all_gather` 输出与输入逐位一致，进程组正常建立/销毁）。
+  多 rank 场景属框架集成范畴（sglang/vllm 包装层消费）。
 - **影响版本**：无（验证缺口，非功能缺口）。
 - **是否上游缺陷**：否。
-- **状态**：**待深挖/待复测**（api-coverage.md 初判不支持节登记，不计覆盖率
-  分母；复测通过后按转支持机制更新）。
+- **状态**：**已解决（转支持 ⬆️）**——按 §5A 机制移入 api-coverage 支持清单
+  （PORT-HISTORY 转支持记录表登记）。
 
 ## #3 mars torch `.view(torch.float32)` 保留 size-1 尾维（平台栈行为）
 

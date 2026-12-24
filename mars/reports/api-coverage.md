@@ -19,10 +19,10 @@
 | 状态 | 数量 |
 |---|---|
 | 支持 ✅ | 76 |
+| 转支持 ⬆️ | 2 |
 | 不支持 ❌ | 29 |
-| 初判不支持 ⏳（不计分母） | 2 |
-| 转支持 ⬆️ | 0 |
-| **覆盖率** | **76/105 = 72.4%** |
+| 初判不支持 ⏳（不计分母） | 0 |
+| **覆盖率** | **78/107 = 72.9%** |
 
 ## A. GEMM 入口（20/30 支持）
 
@@ -137,7 +137,7 @@ test_utils：状态往返、对齐默认值 4、后端解析语义含显式不�
 `experimental.*`（模块级）❌：实验 kernel 面超出移植范围；属性访问显式
 `NotImplementedError`（test_mars_platform 实证）。
 
-## I. 工具函数（18/20 支持 + 2 初判待复测）
+## I. 工具函数（20/20 支持，含 2 条转支持）
 
 **支持（✅，test_utils 真卡实测往返门控）：**
 
@@ -151,12 +151,16 @@ test_utils：状态往返、对齐默认值 4、后端解析语义含显式不�
   `get_k_grouped_mn_major_tma_aligned_packed_ue8m0_tensor`、
   `transform_sf_into_required_layout`——no-TMA 恒等语义（本平台 TMA 对齐关）。
 
-**初判不支持（⏳，待深挖，不计分母）：**
+**转支持（⬆️，2026-12-24 复测通过）：**
 
 - `deep_gemm.utils.dist.init_dist` / `uneven_all_gather`（2 条）：纯
-  torch.distributed 直通（backend='nccl' → 平台 HCCL 映射），无平台专有逻辑；
-  单 rank 退化探针因测试窗口 GPU1 外部负载受阻（`htkwCreateQueueBlock` 超时，
-  2026-12-24），非能力缺口。登记 KNOWN-ISSUES #2，卡空闲复测后按转支持机制更新。
+  torch.distributed 直通（backend='nccl' → 平台 HCCL 映射），无平台专有逻辑。
+  初判（2026-12-24 功能测试闭环窗口）因 GPU1 外部负载致单 rank 探针
+  `htkwCreateQueueBlock` 超时而未能验证；**卡空闲窗口复测通过**：
+  单 rank 退化场景 `DIST-PROBE-OK`（world=1，`uneven_all_gather` 输出与
+  输入逐位一致）。多 rank 场景属框架集成范畴（HCCL 集合通信，sglang/vllm
+  包装层消费）。登记：`../docs/PORT-HISTORY.md` 转支持记录表、
+  `../docs/KNOWN-ISSUES.md` #2（已解决）。
 
 ## J. testing 助手（1/1 支持）
 

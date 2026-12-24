@@ -89,9 +89,10 @@ logits for index caching, and error-compensated hyperconnection prenorm GEMM.
   prefill/paged/sparse), HC prenorm GEMM, quantization primitives; unsupported
   items are hardware-gated (FP4) or out-of-scope fused surfaces, each with a
   concrete reason.
-- Function API: **76/105 supported, coverage 72.4%** (+2 pending re-verification,
-  not counted); all 88 API names referenced by the reference integrations
-  (sglang/vllm contract surface) are present and exercised.
+- Function API: **78/107 supported, coverage 72.9%** (including 2 entries
+  converted to supported after re-verification); all 88 API names referenced
+  by the reference integrations (sglang/vllm contract surface) are present
+  and exercised.
 - Real-card run: 6/6 suites ALL PASS (`mars/tests/`, 2026-12-24), plus
   performance observation bench (absolute values in
   [mars/PERF.md](mars/PERF.md)).

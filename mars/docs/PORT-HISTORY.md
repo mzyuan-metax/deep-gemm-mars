@@ -27,11 +27,10 @@
 
 | 项名 | 初判日期/版本 | 转支持日期/版本 | 根因 | 适配方案 | 验证结果 | 提交 |
 |---|---|---|---|---|---|---|
-| （本轮无） | — | — | — | — | — | — |
+| `init_dist` / `uneven_all_gather`（utils.dist 2 条） | 2026-12-24 / main 功能测试闭环窗口 | 2026-12-24 / main | **环境受阻致初判未成立，非能力缺口**：纯 torch.distributed 直通（无平台专有逻辑）；初判探针撞 GPU1 外部负载窗口（htkwCreateQueueBlock 超时） | 卡空闲窗口复测（单 rank 退化场景；多 rank 属 HCCL 框架集成范畴，不在本仓验证面） | `DIST-PROBE-OK`：world=1，uneven_all_gather 输出与输入逐位一致，进程组建立/销毁正常 | 本会话 docs 更新（api-coverage I 节） |
 
 说明：v0.5.0 → main 的 FP4 入口变化为**文档-实现一致性修复**（静默数值错误 →
-诚实门控），FP4 硬件缺口本身未变，不构成转支持；`init_dist`/`uneven_all_gather`
-复测通过后将按本表登记（当前为初判待深挖，见 KNOWN-ISSUES #2）。
+诚实门控），FP4 硬件缺口本身未变，不构成转支持（KNOWN-ISSUES #1）。
 
 ## 反哺去向（§0.10 追溯）
 

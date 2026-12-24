@@ -181,7 +181,7 @@ python -m venv ~/venv-deepgemm
 | **v0.5.0（独立树，出厂 5 套件）** | 全 PASS（分支树差异面独立验证） |
 | FP4 入口探针 | v0.5.0：`fp4_gemm_nt` 静默别名、数值错误（max-rel 683.8 实证）；main：显式 `HardwareGapError`（修复后） |
 | 性能观测 bench | bf16_gemm_nt LLM 形 187.5 / 8192³ 213.2 TFLOPS；fp8_gemm_nt[torch_bf16] 4096³ 50.2（语义轨 4.54e-6）/ LLM 形 63.5；fp8[torch_fp32] 20.6（语义轨 0.00e+00）；fp8_mqa_logits prefill 1.559 ms；tf32_hc_prenorm 7.3 TFLOPS（绝对值与条件见 mars/PERF.md，原始 JSON 入 mars/benchmarks/） |
-| dist 单 rank 探针 | 测试窗口 GPU1 外部负载受阻（htkwCreateQueueBlock 超时）→ 延迟探针待复测（KNOWN-ISSUES #2，不计覆盖率分母） |
+| dist 单 rank 探针 | 初判窗口 GPU1 外部负载受阻（htkwCreateQueueBlock 超时）→ 卡空闲窗口复测通过：`DIST-PROBE-OK`（world=1，uneven_all_gather 逐位一致）——**转支持 ⬆️**（KNOWN-ISSUES #2 已解决，PORT-HISTORY 转支持记录登记） |
 
 新增套件 test_mars_platform 覆盖面：后端解析语义（auto/显式不可用报错/无效名
 ValueError/compute_dtype 映射）、FP8 软件执行诚实性探针（语义轨 < 1e-6 + fp8
@@ -190,10 +190,10 @@ ValueError/compute_dtype 映射）、FP8 软件执行诚实性探针（语义轨
 locality 单域语义、运行时状态往返（18 项）。
 
 **测试覆盖明细（§5A 四态清单）**：`mars/reports/ops-coverage.md`（算子 21/32 =
-65.6%）、`mars/reports/api-coverage.md`（函数 API 76/105 = 72.4% + 2 初判待复测）；
-不支持项逐条含原因（硬件门控/编译器缺口/上游未实现/有意裁剪）；初判不支持登记
-`mars/docs/KNOWN-ISSUES.md`。复现入口：`mars/tests/run_all.sh`；测试脚本用法：
-`mars/docs/README.md`。
+65.6%）、`mars/reports/api-coverage.md`（函数 API 78/107 = 72.9%，含 2 条转支持：
+utils.dist）；不支持项逐条含原因（硬件门控/编译器缺口/上游未实现/有意裁剪）；
+初判不支持本轮清零（dist 复测转支持）。复现入口：`mars/tests/run_all.sh`；
+测试脚本用法：`mars/docs/README.md`。
 
 **分支等价比对（2026-12-24）**：main vs v0.5.1 树不等价——仅 AGENTS.md/README.md
 文档差异，**代码树逐字节一致**（main 测试覆盖 v0.5.1 代码）；v0.5.0 vs v0.5.1

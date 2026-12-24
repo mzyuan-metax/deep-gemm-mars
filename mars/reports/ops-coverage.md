@@ -79,9 +79,9 @@
 ## 初判不支持（⏳，待深挖）
 
 本轮无。`init_dist` / `uneven_all_gather`（分布式工具，纯 torch.distributed 直通）
-的单 rank 探针因测试窗口 GPU1 外部负载受阻（`htkwCreateQueueBlock` 超时），
-登记 `docs/KNOWN-ISSUES.md` #2 待卡空闲复测——非能力缺口，不计入本清单分母
-（函数级登记见 `api-coverage.md`）。
+初判窗口曾受 GPU1 外部负载阻碍（`htkwCreateQueueBlock` 超时），**2026-12-24 卡空闲
+窗口复测通过**（单 rank 退化场景逐位一致）→ 已按转支持机制移入函数 API 支持清单
+（见 `api-coverage.md` I 节与 `docs/PORT-HISTORY.md` 转支持记录）。
 
 ## 转支持记录（⬆️）
 
