@@ -9,7 +9,7 @@ through PyTorch tensor-core paths with exact FP8/INT8 dequantization -- see
 for the honestly-gated surfaces (FP4 hardware operands, MegaMoE, ...).
 """
 
-__version__ = '0.5.0'
+__version__ = '0.5.1'
 
 import atexit
 import os
