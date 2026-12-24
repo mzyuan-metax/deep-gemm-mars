@@ -1,0 +1,90 @@
+{
+  "environment": {
+    "date": "2026-12-24 10:44:56 +0000",
+    "device": "Mars GPU",
+    "sm_count": 104,
+    "torch": "2.13.1+torch2.13.1-hpcc3.10.2.6",
+    "deep_gemm": "0.5.1",
+    "python": "3.12.11",
+    "hpcc_path": "/opt/hpcc",
+    "cuda_visible_devices": "1",
+    "iters": 20,
+    "timing": "CUDA events, warmup 3 + median",
+    "note": "FP8 entries execute via exact dequantization + BF16/FP32 matmul (no FP8 tensor cores on this GPU generation); the measured time includes dequantization overhead."
+  },
+  "results": [
+    {
+      "kernel": "llm-shape bf16_gemm_nt",
+      "m": 4096,
+      "n": 7168,
+      "k": 7168,
+      "seconds_median": 0.002244863986968994,
+      "tflops": 187.5,
+      "diff_vs_fp32_ref": 9.254282007375991e-09
+    },
+    {
+      "kernel": "square bf16_gemm_nt",
+      "m": 4096,
+      "n": 4096,
+      "k": 4096,
+      "seconds_median": 0.000837119996547699,
+      "tflops": 164.2,
+      "diff_vs_fp32_ref": 5.863939556149944e-09
+    },
+    {
+      "kernel": "square bf16_gemm_nt",
+      "m": 8192,
+      "n": 8192,
+      "k": 8192,
+      "seconds_median": 0.005156864166259765,
+      "tflops": 213.2,
+      "diff_vs_fp32_ref": 1.0388696458640823e-08
+    },
+    {
+      "kernel": "square fp8_gemm_nt[torch_bf16]",
+      "m": 4096,
+      "n": 4096,
+      "k": 4096,
+      "backend": "torch_bf16",
+      "seconds_median": 0.00273638391494751,
+      "tflops": 50.2,
+      "semantic_diff": 4.54137729477555e-06
+    },
+    {
+      "kernel": "square fp8_gemm_nt[torch_fp32]",
+      "m": 4096,
+      "n": 4096,
+      "k": 4096,
+      "backend": "torch_fp32",
+      "seconds_median": 0.00667084789276123,
+      "tflops": 20.6,
+      "semantic_diff": 0.0
+    },
+    {
+      "kernel": "llm-shape fp8_gemm_nt[torch_bf16]",
+      "m": 4096,
+      "n": 7168,
+      "k": 7168,
+      "backend": "torch_bf16",
+      "seconds_median": 0.006626304149627686,
+      "tflops": 63.5,
+      "semantic_diff": 4.5345891119819015e-06
+    },
+    {
+      "kernel": "fp8_mqa_logits prefill",
+      "seq_len": 512,
+      "seq_len_kv": 4096,
+      "heads": 32,
+      "dim": 64,
+      "seconds_median": 0.0015590399503707885
+    },
+    {
+      "kernel": "tf32_hc_prenorm_gemm",
+      "m": 512,
+      "n": 7168,
+      "k": 2048,
+      "seconds_median": 0.002046463966369629,
+      "tflops": 7.3
+    }
+  ]
+}
