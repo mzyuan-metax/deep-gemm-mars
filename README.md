@@ -1,25 +1,35 @@
 # deep-gemm-mars
 
+[中文版](README_CN.md)
+
 ## 1. Overview
 
-DeepGEMM is a unified high-performance tensor core kernel library gathering the
-key computation primitives of modern large language models — GEMMs (FP8, FP4,
-BF16), fused MoE (Mega MoE), MQA scoring for the lightning indexer,
-HyperConnection (HC) and more — in a single codebase. This repository is the
-source port of DeepGEMM for the **Mars HTHPCC platform**: it preserves the
-upstream API contract (signatures, scale-factor conventions, epilogue
-semantics) and executes through Mars GPU tensor-core paths — FP8 workloads run
-via exact dequantization (E4M3/E5M2 losslessly embedded in FP32/BF16) with
-BF16/FP32 matmuls and FP32 accumulation, since the current Mars GPU generation
-has no FP8 tensor cores. The package is a **pure Python wheel** (no JIT, no
-native extension).
+DeepGEMM is a unified high-performance tensor-core kernel library gathering
+the key computation primitives of modern large language models — GEMMs
+(FP8, FP4, BF16), fused MoE (Mega MoE), MQA scoring for the lightning
+indexer, HyperConnection (HC) and more — in a single codebase.
 
-> Upstream: [deepseek-ai/DeepGEMM](https://github.com/deepseek-ai/DeepGEMM)
-> (MIT). Version-line note: the `0.5.x` line is the vendor reference package's
-> own line (upstream history has no 0.5.0 — lineage 1.0.0 → 2.x, verified via
-> full-history search); the port baseline is the upstream functional
-> generation (2.6.x–2.9.x API surface) that the vendor stack integrations
-> correspond to. Details: [AGENTS.md](AGENTS.md) and
+This repository is the source port of DeepGEMM for the **Mars HTHPCC
+platform**:
+
+1. **Contract preservation**: the upstream API contract is preserved —
+   signatures, scale-factor conventions, and epilogue semantics.
+2. **Execution model**: kernels execute through Mars GPU tensor-core paths;
+   FP8 workloads run via exact dequantization (E4M3/E5M2 losslessly embedded
+   in FP32/BF16) with BF16/FP32 matmuls and FP32 accumulation, since the
+   current Mars GPU generation has no FP8 tensor cores. The FP8 API surface
+   itself is fully usable in software; hardware FP8 acceleration is a
+   separately listed gap (see section 2).
+3. **Packaging**: a pure Python wheel — no JIT compilation, no native
+   extension.
+
+> Upstream: [deepseek-ai/DeepGEMM](https://github.com/deepseek-ai/DeepGEMM) (MIT).
+
+> Version line: the `0.5.x` line is this port's own version line — upstream
+> history has no 0.5.0 (lineage 1.0.0 → 2.x, verified via full-history
+> search). The port baseline is the upstream functional generation
+> (2.6.x–2.9.x API surface) that the vendor stack integrations correspond
+> to. Details: [AGENTS.md](AGENTS.md) and
 > [mars/docs/UPSTREAM-TRACK.md](mars/docs/UPSTREAM-TRACK.md).
 
 ### Versions
@@ -27,7 +37,7 @@ native extension).
 | Branch | Version | Highlights |
 |---|---|---|
 | `v0.5.0` (tag) | 0.5.0 | Baseline port: GEMM/grouped/einsum/MQA logits/HC prenorm contract surface + honest gating; released wheel |
-| `v0.5.1` | 0.5.1 | Adds the optional DeepJIT backend routing for BF16 GEMM (`backend='deepjit'`, deepjit-mars extension) |
+| `v0.5.1` (tag) | 0.5.1 | Adds the optional DeepJIT backend routing for BF16 GEMM (`backend='deepjit'`, deepjit-mars extension) |
 | `main` | 0.5.1 line | Current development line: full functional-test loop (`mars/tests/`, one-click runner), FP4 entry-point honest gating fix, performance observation bench, `mars/` documentation set |
 
 ## 2. Features
@@ -76,13 +86,17 @@ full list with causes in [mars/reports/ops-coverage.md](mars/reports/ops-coverag
 
 ## 3. Functionality
 
-Core capabilities: FP8/BF16 scaled GEMM for LLM weight/activation workloads
-(e.g. DeepSeek-V3/R1-style block-scale FP8 GEMM), lightning-indexer MQA
-scoring paths (DeepSeek-V4-style, via framework integrations), INT8 paged MQA
-logits for index caching, and error-compensated hyperconnection prenorm GEMM.
+Core capabilities:
+
+1. FP8/BF16 scaled GEMM for LLM weight/activation workloads
+   (e.g. DeepSeek-V3/R1-style block-scale FP8 GEMM).
+2. Lightning-indexer MQA scoring paths (DeepSeek-V4-style, reached via
+   framework integrations).
+3. INT8 paged MQA logits for index caching.
+4. Error-compensated hyperconnection prenorm GEMM.
 
 **Test coverage** (categories this project covers; per-item lists in
-[mars/reports/](mars/reports/), real-card data in [AGENTS.md](AGENTS.md) §6):
+[mars/reports/](mars/reports/), real-card data in [AGENTS.md](AGENTS.md) §7):
 
 - Operators: **21/32 supported, coverage 65.6%** — all GEMM kernel paths
   (FP8/BF16 × orientations × grouped), MQA logits family (FP8/BF16/INT8 ×
@@ -128,7 +142,7 @@ bash mars/tests/run_all.sh --gpu 1          # all suites, GPU lock + logs
 bash mars/tests/run_all.sh --gpu 1 --bench  # + performance observation
 ```
 
-Test conditions and per-item data: [AGENTS.md](AGENTS.md) §6–§7; usage:
+Test conditions and per-item data: [AGENTS.md](AGENTS.md) §7; usage:
 [mars/docs/README.md](mars/docs/README.md).
 
 ## 7. Run (Demo)
@@ -170,10 +184,23 @@ Dependency file: [mars/requirements.txt](mars/requirements.txt); installer:
 
 ## 9. Release status
 
-Each version line ships as a tag with a prebuilt pure-Python wheel attached;
-see the [Releases](../../releases) page. License and citation: see
-[LICENSE](LICENSE) (MIT, upstream copyright retained). If this work helps
-your research, please cite the original work:
+Both released version lines ship as tags with a prebuilt pure-Python wheel
+attached; see the [Releases](../../releases) page.
+
+| Tag | Released | Contents |
+|---|---|---|
+| `v0.5.0` | 2026-12-20 | Baseline port: contract surface + honest gating of gated surfaces |
+| `v0.5.1` | 2026-12-22 | Adds the optional DeepJIT backend routing for BF16 GEMM |
+
+Honesty note: in the released `v0.5.0` / `v0.5.1` wheels the FP4-only entry
+points are still silent aliases of the FP8 implementation (packed FP4
+operands would be misinterpreted — numerically wrong results); the
+entry-point-level honest gating (`HardwareGapError`) landed on `main`
+afterwards. Details and workaround:
+[mars/docs/KNOWN-ISSUES.md](mars/docs/KNOWN-ISSUES.md).
+
+License and citation: see [LICENSE](LICENSE) (MIT, upstream copyright
+retained). If this work helps your research, please cite the original work:
 
 ```bibtex
 @misc{deepgemm2025,
