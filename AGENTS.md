@@ -10,7 +10,7 @@
   接口、`fp8_m_grouped_gemm_nt_masked` 别名、mqa logits 家族、`tf32_hc_prenorm_gemm`、
   `transform_sf_into_required_layout`、mega_moe 家族名称）+ 厂商扩展面（backend 调度
   kwarg、`workers_per_sm`、INT8/BF16 mqa logits 变体、INT8 paged sparse schedule）。
-- **Mars 版本标识**：`DeepGEMM0.5.0-hpcc3.10.2.6`（0.5.1 起 `DeepGEMM0.5.1-hpcc3.10.2.6`）。wheel 本地版本段经 setuptools
+- **Mars 版本标识**：`DeepGEMM0.5.0-hpcc3.10.2.6`（0.5.1 起 `DeepGEMM0.5.1-hpcc3.10.2.6`，0.5.2 起 `DeepGEMM0.5.2-hpcc3.10.2.6`）。wheel 本地版本段经 setuptools
   规范化后实测形态：`deep_gemm-0.5.0+deepgemm0.5.0.hpcc3.10.2.6-py3-none-any.whl`
   （大写归一为小写、连字符归一为点；`pip install` 实测可解析，`pip show` 回读一致）；
   0.5.1 线实测：`deep_gemm-0.5.1+deepgemm0.5.1.hpcc3.10.2.6-py3-none-any.whl`
